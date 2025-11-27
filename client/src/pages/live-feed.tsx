@@ -3,26 +3,38 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
-import { fetchMockTweets, Tweet } from "@/lib/mock-twitter";
-import { Search, Twitter, Loader2, Lock, RefreshCw } from "lucide-react";
+import { searchTwitter, Tweet } from "@/lib/api";
+import { Search, Twitter, Loader2, Lock, RefreshCw, AlertCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 
 export default function LiveFeed() {
   const [query, setQuery] = useState("RiggyG lang:en -is:retweet");
   const [token, setToken] = useState("");
   const [tweets, setTweets] = useState<Tweet[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleSearch = async () => {
-    if (!query) return;
+    if (!query || !token) {
+      setError("Please provide both a search query and bearer token");
+      return;
+    }
     
     setLoading(true);
+    setError(null);
+    
     try {
-      // We pass the query to our mock service which handles logic for "RiggyG" or other terms
-      // We are simulating the "max 10 tweets" constraint here
-      const results = await fetchMockTweets(query, 10);
+      const results = await searchTwitter(query, token, 10);
       setTweets(results);
+      
+      if (results.length === 0) {
+        setError("No tweets found matching your query");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to fetch tweets');
+      setTweets([]);
     } finally {
       setLoading(false);
     }
@@ -54,6 +66,7 @@ export default function LiveFeed() {
                     onChange={(e) => setQuery(e.target.value)}
                     className="pl-9 font-mono text-sm bg-background/50"
                     placeholder="e.g. bitcoin lang:en"
+                    data-testid="input-search-query"
                   />
                 </div>
               </div>
@@ -68,14 +81,24 @@ export default function LiveFeed() {
                   onChange={(e) => setToken(e.target.value)}
                   className="font-mono text-sm bg-background/50"
                   placeholder="Enter your Twitter API Bearer Token..."
+                  data-testid="input-bearer-token"
                 />
               </div>
             </div>
+            
+            {error && (
+              <Alert variant="destructive" className="animate-in fade-in slide-in-from-top-2">
+                <AlertCircle className="h-4 w-4" />
+                <AlertDescription data-testid="error-message">{error}</AlertDescription>
+              </Alert>
+            )}
+            
             <div className="flex justify-end">
               <Button 
                 onClick={handleSearch} 
-                disabled={loading}
+                disabled={loading || !query || !token}
                 className="w-full md:w-auto bg-[#1DA1F2] hover:bg-[#1DA1F2]/90 text-white"
+                data-testid="button-fetch-tweets"
               >
                 {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
                 {loading ? "Fetching Stream..." : "Fetch Tweets (Max 10)"}
@@ -90,7 +113,9 @@ export default function LiveFeed() {
             <CardHeader className="px-0 pt-0">
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold text-lg">Live Feed</h3>
-                <Badge variant="outline" className="font-mono text-xs">{tweets.length} items</Badge>
+                <Badge variant="outline" className="font-mono text-xs" data-testid="badge-tweet-count">
+                  {tweets.length} items
+                </Badge>
               </div>
             </CardHeader>
             <ScrollArea className="flex-1 -mr-4 pr-4">
@@ -106,6 +131,7 @@ export default function LiveFeed() {
                     <div 
                       key={tweet.id} 
                       className="p-4 rounded-lg bg-card border border-border hover:border-primary/30 transition-all duration-200 animate-in fade-in slide-in-from-bottom-2"
+                      data-testid={`tweet-${tweet.id}`}
                     >
                       <div className="flex items-start gap-3">
                         <div className="h-10 w-10 rounded-full bg-gradient-to-br from-gray-700 to-gray-900 flex items-center justify-center font-bold text-xs border border-white/10">
@@ -114,18 +140,22 @@ export default function LiveFeed() {
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between mb-1">
                             <div>
-                              <span className="font-bold text-sm text-foreground mr-2">{tweet.username}</span>
+                              <span className="font-bold text-sm text-foreground mr-2" data-testid={`username-${tweet.id}`}>
+                                {tweet.username}
+                              </span>
                               <span className="text-xs text-muted-foreground">{tweet.handle}</span>
                             </div>
                             <span className="text-xs text-muted-foreground">{new Date(tweet.timestamp).toLocaleDateString()}</span>
                           </div>
-                          <p className="text-sm leading-relaxed text-gray-300">{tweet.text}</p>
+                          <p className="text-sm leading-relaxed text-gray-300" data-testid={`text-${tweet.id}`}>
+                            {tweet.text}
+                          </p>
                           <div className="flex items-center gap-4 mt-3 text-xs text-muted-foreground">
                             <div className={`flex items-center gap-1 px-2 py-0.5 rounded-full bg-opacity-10 border border-opacity-20 ${
                               tweet.sentiment.label === 'positive' ? 'bg-green-500 text-green-400 border-green-500' :
                               tweet.sentiment.label === 'negative' ? 'bg-red-500 text-red-400 border-red-500' :
                               'bg-gray-500 text-gray-400 border-gray-500'
-                            }`}>
+                            }`} data-testid={`sentiment-${tweet.id}`}>
                               <span className="uppercase font-bold text-[10px]">{tweet.sentiment.label}</span>
                               <span className="font-mono ml-1">{tweet.sentiment.score > 0 ? '+' : ''}{tweet.sentiment.score}</span>
                             </div>
@@ -151,7 +181,7 @@ export default function LiveFeed() {
                    <div className="space-y-2">
                      <div className="flex justify-between text-sm">
                        <span className="text-muted-foreground">Positive</span>
-                       <span className="text-green-400 font-mono">
+                       <span className="text-green-400 font-mono" data-testid="stat-positive">
                          {tweets.filter(t => t.sentiment.label === 'positive').length}
                        </span>
                      </div>
@@ -166,7 +196,7 @@ export default function LiveFeed() {
                    <div className="space-y-2">
                      <div className="flex justify-between text-sm">
                        <span className="text-muted-foreground">Negative</span>
-                       <span className="text-red-400 font-mono">
+                       <span className="text-red-400 font-mono" data-testid="stat-negative">
                          {tweets.filter(t => t.sentiment.label === 'negative').length}
                        </span>
                      </div>
@@ -181,7 +211,7 @@ export default function LiveFeed() {
                    <div className="space-y-2">
                      <div className="flex justify-between text-sm">
                        <span className="text-muted-foreground">Neutral</span>
-                       <span className="text-gray-400 font-mono">
+                       <span className="text-gray-400 font-mono" data-testid="stat-neutral">
                          {tweets.filter(t => t.sentiment.label === 'neutral').length}
                        </span>
                      </div>
